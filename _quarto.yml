@@ -1,0 +1,59 @@
+project:
+  type: website
+  output-dir: docs
+  
+cache: true
+
+website:
+  title: "FIP 606"
+  navbar:
+    logo: images.png # Coloque o arquivo de imagem na mesma pasta
+    left:
+      - href: index.qmd
+        text: Home
+        icon: house-door
+        
+      - href: aula 1.qmd
+        text: Introdução
+        icon: info-circle
+        
+      - href: aula 2.qmd
+        text: Gráficos
+        icon: bar-chart-line
+        
+      - text: Testes estatísticos
+        icon: calculator
+        menu: 
+          - href: aula 3.qmd
+            text: Test t
+         
+          - href: aula 4.qmd
+            text: Anova
+         
+          - href: aula 5.qmd
+            text: Teste de médias
+         
+          - href: aula 6.qmd
+            text: Fatorial e Blocos
+         
+          - href: aula 7.qmd
+            text: Parcelas Subdivididas
+         
+          - href: aula 8.qmd
+            text: Regressão
+         
+          - href: aula 9.qmd
+            text: Análise Dose-Resposta
+        
+format:
+  html:
+    theme:
+      - flatly
+      
+    css: styles.css
+    toc: true
+
+editor: visual
+
+
+
