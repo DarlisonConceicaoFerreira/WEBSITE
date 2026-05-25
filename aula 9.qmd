@@ -1,0 +1,176 @@
+---
+title: "Aula 9: Análise de Curvas de Dose-Resposta e Estimação de EC50"
+format: html
+editor: visual
+editor_options: 
+  chunk_output_type: console
+---
+
+## Introdução à Análise de Dose-Resposta
+
+Na fitopatologia e toxicologia, a relação entre a dose de um agente químico (como um fungicida) e a resposta biológica (como a germinação de esporos ou o crescimento micelial) raramente é linear. Em vez disso, essa relação é frequentemente descrita por curvas sigmoides (em forma de S). A análise de dose-resposta busca modelar essas curvas para entender a sensibilidade de uma população ao agente químico.
+
+O parâmetro mais comumente estimado nesses estudos é o **EC50** (Effective Concentration 50%), que representa a dose do fungicida que reduz a resposta biológica em 50% em relação à testemunha não tratada. Isolados menos sensíveis (resistentes) apresentam valores de EC50 maiores.
+
+### Importação e Exploração dos Dados
+
+Primeiro, carregamos os pacotes necessários e importamos os dados do experimento de sensibilidade a fungicidas.
+
+```{r}
+#| warning: false
+#| message: false
+library(readxl)
+library(tidyverse)
+library(ggplot2)
+
+# Importando o conjunto de dados de sensibilidade a fungicidas
+df <- read_excel("dados_diversos.xlsx", "sensibilidade_fungicidas")
+```
+
+Vamos visualizar a relação geral entre a dose do fungicida e a germinação média para cada isolado (identificado pela coluna `code`).
+
+```{r}
+# Explorando o comportamento das curvas de dose-resposta para diferentes isolados
+df |>
+  group_by(code, dose) |> 
+  summarise(germ = mean(germination), .groups = 'drop') |> 
+  ggplot(aes(dose, germ, group = code))+
+  geom_point()+
+  geom_line()+
+  facet_wrap(~ code)+
+  labs(x = "Dose do Fungicida", y = "Germinação Média", title = "Curvas de Dose-Resposta por Isolado") +
+  theme_minimal()
+```
+
+## Modelagem Não Linear: Pacote `drc`
+
+Para modelar matematicamente a curva de dose-resposta e calcular o EC50, não usamos regressão linear simples, mas modelos não lineares específicos. O pacote `drc` (Dose-Response Curves) é uma ferramenta poderosa no R para este fim.
+
+Vamos isolar o conjunto de dados para um único isolado, `"FGT43"`, para demonstrar a modelagem passo a passo.
+
+```{r}
+# Filtrando os dados apenas para o isolado FGT43
+FGT43 <- df |> 
+  filter(code == "FGT43") |> 
+  group_by(code, dose) |> 
+  summarise(germ = mean(germination), .groups = 'drop') |> 
+  mutate(dose = as.numeric(dose))
+
+# Visualizando os pontos para este isolado específico
+FGT43 |>
+  ggplot(aes(dose, germ))+
+  geom_point() +
+  labs(x = "Dose", y = "Germinação Média", title = "Isolado FGT43") +
+  theme_minimal()
+```
+
+### Ajuste e Seleção de Modelos
+
+Existem várias funções matemáticas que podem descrever uma curva de dose-resposta. Duas das mais comuns são:
+
+1.  **Modelo Log-Logístico de 3 Parâmetros (`LL.3()`)**: Assume uma curva simétrica em torno do ponto de inflexão. Os 3 parâmetros estimam: o limite superior (resposta máxima quando a dose é zero), a inclinação da curva, e o próprio EC50. O limite inferior é fixado em 0.
+2.  **Modelo de Weibull (`W2.3()`)**: Permite assimetria na curva, o que pode ajustar melhor dados onde a queda na resposta ocorre de forma mais ou menos abrupta no início em relação ao final.
+
+Vamos ajustar ambos os modelos para o isolado `FGT43`.
+
+```{r}
+#| message: false
+library(drc)
+
+# Ajuste do modelo log-logístico de 3 parâmetros
+m43a <- drm(germ ~ dose,
+            data = FGT43,
+            fct = LL.3())
+
+# Ajuste do modelo de Weibull de 3 parâmetros
+m43b <- drm(germ ~ dose,
+            data = FGT43,
+            fct = W2.3())
+```
+
+Para decidir qual modelo descreve melhor os nossos dados, utilizamos o **Critério de Informação de Akaike (AIC)**. O AIC penaliza a complexidade do modelo e avalia o quão bem ele se ajusta aos dados; o modelo com o **menor AIC** é considerado o melhor.
+
+```{r}
+# Comparando graficamente os ajustes
+par(mfrow=c(1,2))
+plot(m43a, main = "Modelo Log-Logístico (LL.3)")
+plot(m43b, main = "Modelo Weibull (W2.3)")
+par(mfrow=c(1,1))
+
+# Comparando os valores de AIC
+AIC(m43a)
+AIC(m43b)
+```
+
+### Cálculo do EC50
+
+Com o modelo log-logístico ajustado, calculamos o EC50 utilizando a função `ED()` (Effective Dose). Aqui, pedimos a dose efetiva que causa 50% de inibição na germinação.
+
+```{r}
+# Calculando o EC50 a partir do modelo m43a
+ED(m43a, 50)
+```
+
+## Análise em Larga Escala: Pacote `ec50estimator`
+
+Quando trabalhamos com múltiplos isolados, ajustar modelos individuais e extrair o EC50 um por um é trabalhoso. O pacote `ec50estimator` automatiza este processo, ajustando um modelo à escolha para cada grupo (isolado) e extraindo os EC50s juntamente com seus intervalos de confiança.
+
+```{r}
+#| message: false
+library(ec50estimator)
+
+# Garantindo que a dose é tratada como valor numérico para o modelo
+df$dose <- as.numeric(df$dose)
+
+# Estimando o EC50 para todos os isolados
+df_ec50 <- estimate_EC50(germination ~ dose,
+                         data = df,
+                         isolate_col = "code",
+                         strata_col = "state",
+                         interval = "delta",
+                         fct = drc::LL.3())
+
+# O resultado é um dataframe com os valores estimados e os intervalos de confiança
+head(df_ec50)
+```
+
+### Visualização dos Resultados (EC50)
+
+Finalmente, podemos visualizar os valores de EC50 de forma comparativa, permitindo identificar facilmente os isolados mais sensíveis (valores baixos de EC50) e os menos sensíveis (valores altos de EC50).
+
+```{r}
+# Gráfico simples dos EC50 com barras de erro
+df_ec50 |> 
+  ggplot(aes(ID, Estimate))+
+  geom_point()+
+  geom_errorbar(aes(ymin = Lower, ymax = Upper),
+                width = 0.1)+
+  coord_flip()+
+  theme_classic()+
+  labs(x="Isolado", y= "EC50 Estimado")
+```
+
+Para uma apresentação mais profissional, ordenamos os isolados pelos seus valores de EC50 e adicionamos os rótulos de dados numéricos ao gráfico.
+
+```{r}
+# Gráfico aprimorado, ordenado pela estimativa do EC50
+df_ec50 |>
+  ggplot(
+    aes(reorder(ID, round(Estimate, 2)),
+        Estimate,
+        label = round(Estimate, 2))
+  ) +
+  geom_point(color = "blue") +
+  geom_errorbar(aes(ymin = Lower, ymax = Upper),
+                width = 0.1, color = "darkgray") +
+  geom_text(aes(y = Upper),
+            size = 3,
+            nudge_y = 0.05,
+            hjust = 0) +
+  coord_flip() +
+  theme_classic() +
+  labs(x = "Isolados",
+       y = expression("EC"["50"]~" Estimado"),
+       title = "Sensibilidade in vitro de Isolados a Fungicidas",
+       caption = "Fonte: FIP 606")
+```
